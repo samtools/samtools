@@ -1,4 +1,4 @@
-Release a.b (updated to 2026-11-10 / 4704abe)
+Release a.b (updated to 2026-12-01 / 9683f68)
 -----------
 
 This is primarily a bug fix release.  Some of these are low risk
@@ -52,6 +52,9 @@ Bug fixes:
   not match SEQ and QUAL lengths.
   (PR #2412)
 
+* SECURITY: READ buffer overrun in samtools ampliconstats
+  (PR #2427, fixes #2415.  Reported and fixed by @x4evexnol)
+
 * READ buffer overrun from NULL in `samtools head` when given malformed
   headers.
   (PR #2421)
@@ -68,6 +71,10 @@ Bug fixes:
   This is a technical fix to remove a signed shift left by 31.  We are
   unaware of any machines producing incorrect outputs due to this error.
   (PR #2422)
+
+Non user-visible changes and build improvements:
+
+* Switch Windows MinGW build to UCRT64.
 
 
 Release 1.25 (27th October 2026)
