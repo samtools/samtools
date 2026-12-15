@@ -143,6 +143,9 @@ Record the original primary read duplication count (including itself) in a
 Duplicate decision method for paired reads.  Values are \fBt\fR or \fBs\fR.
 Mode \fBt\fR measures positions based on template start/end (default).
 Mode \fBs\fR measures positions based on sequence start.
+In mode \fBt\fR, pairs with both reads on the same strand are measured by
+the 5' ends of the reads, as in mode \fBs\fR, since the outer coordinates of
+such pairs do not correspond to the ends of the template.
 While the two methods identify mostly the same reads as duplicates, mode 
 \fBs\fR tends to return more results.  Unpaired reads are treated identically
 by both modes.
