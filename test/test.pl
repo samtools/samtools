@@ -4246,4 +4246,16 @@ sub test_coverage
     cmd("cat '$$opts{path}/dat/sample.sam' | sed '/A1/d' > $$opts{tmp}/sample1.sam");
     test_cmd($opts, out=>"coverage/4.expected", cmd=>"$$opts{bin}/samtools coverage --min-depth 1 $$opts{path}/dat/sample.sam $$opts{tmp}/sample1.sam");
     test_cmd($opts, out=>"coverage/5.expected", cmd=>"$$opts{bin}/samtools coverage --min-depth 4 $$opts{path}/dat/sample.sam $$opts{tmp}/sample1.sam");
+
+    # CRAM input must decode SAM_QUAL even with default -Q 0 so meanbaseq is not 255
+    open(my $fa, '>', "$$opts{tmp}/sample.fa") or error("$$opts{tmp}/sample.fa: $!");
+    print $fa ">T1\nAAAAACTGAAAACCCCTTTTGGGGACTGTTAACAGTTTTT\n";
+    print $fa ">T2\nTTTTCCCCACTGAAAACCCCTTTTGGGGACTGTTAACAGT\n";
+    close($fa);
+    cmd("$$opts{bin}/samtools faidx $$opts{tmp}/sample.fa");
+    cmd("$$opts{bin}/samtools view -C -T $$opts{tmp}/sample.fa -o $$opts{tmp}/sample.cram $$opts{path}/dat/sample.sam");
+    cmd("$$opts{bin}/samtools view -C --output-fmt-option no_ref=1 -o $$opts{tmp}/sample_noref.cram $$opts{path}/dat/sample.sam");
+    test_cmd($opts, out=>"coverage/1.expected", cmd=>"$$opts{bin}/samtools coverage --reference $$opts{tmp}/sample.fa $$opts{tmp}/sample.cram");
+    test_cmd($opts, out=>"coverage/1.expected", cmd=>"$$opts{bin}/samtools coverage $$opts{tmp}/sample_noref.cram");
+    test_cmd($opts, out=>"coverage/3.expected", cmd=>"$$opts{bin}/samtools coverage --min-depth 2 -Q 8 -q 45 --reference $$opts{tmp}/sample.fa $$opts{tmp}/sample.cram");
 }
