@@ -322,9 +322,8 @@ static int make_pair_key(md_param_t *param, key_data_t *key, bam1_t *bam, int rg
         return 1;
     }
 
-    // work out orientations
     if (param->mode == MD_MODE_TEMPLATE) {
-
+		// work out coordinates
         if (this_ref != other_ref) {
             leftmost = this_ref < other_ref;
         } else {
@@ -344,57 +343,36 @@ static int make_pair_key(md_param_t *param, key_data_t *key, bam1_t *bam, int rg
         }
 
         // pair orientation
-        if (leftmost) {
-            if (bam_is_rev(bam) == bam_is_mrev(bam)) {
-                other_coord = other_end;
 
-                if (!bam_is_rev(bam)) {
-                    if (bam->core.flag & BAM_FREAD1) {
-                        orientation = O_FF;
-                    } else {
-                        orientation = O_RR;
-                    }
-                } else {
-                    if (bam->core.flag & BAM_FREAD1) {
-                        orientation = O_RR;
-                    } else {
-                        orientation = O_FF;
-                    }
-                }
+		// FF/RR
+        if (bam_is_rev(bam) == bam_is_mrev(bam)) {
+            /* Unlike FR/RF pairs, the outer coordinates of the pair are not the
+			   fragment boundaries; instead, these are the aligned 5' ends of
+			   both reads, so we update accordingly. */
+            if (!bam_is_rev(bam)) {
+                orientation = O_FF; // this_coord/other_coord already starts
             } else {
-                if (!bam_is_rev(bam)) {
-                    orientation = O_FR;
-                    other_coord = other_end;
-                } else {
-                    orientation = O_RF;
-                    this_coord = this_end;
-                }
+                orientation = O_RR;
+                this_coord  = this_end;
+                other_coord = other_end;
+            }
+
+		// FR/RF follows
+        } else if (leftmost) {
+            if (!bam_is_rev(bam)) {
+                orientation = O_FR;
+                other_coord = other_end;
+            } else {
+                orientation = O_RF;
+                this_coord = this_end;
             }
         } else {
-            if (bam_is_rev(bam) == bam_is_mrev(bam)) {
-                this_coord = this_end;
-
-                if (!bam_is_rev(bam)) {
-                    if (bam->core.flag & BAM_FREAD1) {
-                        orientation = O_RR;
-                    } else {
-                        orientation = O_FF;
-                    }
-                } else {
-                    if (bam->core.flag & BAM_FREAD1) {
-                        orientation = O_FF;
-                    } else {
-                        orientation = O_RR;
-                    }
-                }
+            if (!bam_is_rev(bam)) {
+                orientation = O_RF;
+                other_coord = other_end;
             } else {
-                if (!bam_is_rev(bam)) {
-                    orientation = O_RF;
-                    other_coord = other_end;
-                } else {
-                    orientation = O_FR;
-                    this_coord = this_end;
-                }
+                orientation = O_FR;
+                this_coord = this_end;
             }
         }
     } else { // MD_MODE_SEQUENCE
