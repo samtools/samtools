@@ -3391,6 +3391,12 @@ sub test_bam2fq
              cmd=>"$$opts{bin}/samtools fastq -U test/import/UMI.expected.sam");
     test_cmd($opts, out=>'bam2fq/UMI.fq.expected',
              cmd=>"$$opts{bin}/samtools fastq -U --UMI-tag RX,OX test/import/UMI-OX.expected.sam");
+    cmd("$$opts{bin}/samtools view -C -o $$opts{tmp}/UMI.cram $$opts{path}/import/UMI.expected.sam");
+    cmd("$$opts{bin}/samtools view -C -o $$opts{tmp}/UMI-OX.cram $$opts{path}/import/UMI-OX.expected.sam");
+    test_cmd($opts, out=>'bam2fq/UMI.fq.expected',
+             cmd=>"$$opts{bin}/samtools fastq @$threads -U $$opts{tmp}/UMI.cram");
+    test_cmd($opts, out=>'bam2fq/UMI.fq.expected',
+             cmd=>"$$opts{bin}/samtools fastq @$threads -U --UMI-tag RX,OX $$opts{tmp}/UMI-OX.cram");
 }
 
 
