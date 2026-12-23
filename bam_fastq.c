@@ -962,18 +962,18 @@ int output_index(bam1_t *b1, bam1_t *b2, bam2fq_state_t *state,
         switch (fc) {
         case 'n':
             // skip
-            bc = bc_end + (len==0);
+            bc = bc_end + (len==0 && *bc_end);
             if (qt)
-                qt = qt_end + (len==0);
+                qt = qt_end + (len==0 && *qt_end);
             break;
 
         case 'i':
             if (write_index_rec(state->fpi[inum], b, state, opts,
                                 bc, bc_end-bc, qt, qt_end-qt) < 0)
                 return -1;
-            bc = bc_end + (len==0);
+            bc = bc_end + (len==0 && *bc_end);
             if (qt)
-                qt = qt_end + (len==0);
+                qt = qt_end + (len==0 && *qt_end);
             inum++;
             break;
 
