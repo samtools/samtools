@@ -130,19 +130,24 @@ hts_pos_t qlen_used(bam1_t *b) {
     if (b->core.l_qseq) {
         // Known SEQ permits of short cut of l_qseq minus CSOFT_CLIPs.
         // Full scan not needed, which helps on excessively long CIGARs.
+        // CHARD_CLIPs may lie outside the CSOFT_CLIPs, so step over them.
         l = b->core.l_qseq;
-        int kl, kr;
-        for (kl = 0; kl < n_cigar; kl++)
-            if (bam_cigar_op(cigar[kl]) == BAM_CSOFT_CLIP)
+        int kl, kr, op;
+        for (kl = 0; kl < n_cigar; kl++) {
+            op = bam_cigar_op(cigar[kl]);
+            if (op == BAM_CSOFT_CLIP)
                 l -= bam_cigar_oplen(cigar[kl]);
-            else
+            else if (op != BAM_CHARD_CLIP)
                 break;
+        }
 
-        for (kr = n_cigar-1; kr > kl; kr--)
-            if (bam_cigar_op(cigar[kr]) == BAM_CSOFT_CLIP)
+        for (kr = n_cigar-1; kr > kl; kr--) {
+            op = bam_cigar_op(cigar[kr]);
+            if (op == BAM_CSOFT_CLIP)
                 l -= bam_cigar_oplen(cigar[kr]);
-            else
+            else if (op != BAM_CHARD_CLIP)
                 break;
+        }
     } else {
         // Unknown SEQ ("*") needs a full scan through the CIGAR string.
         static int query[16] = {
