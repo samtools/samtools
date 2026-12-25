@@ -450,9 +450,8 @@ static int add_depth(depth_opt *opt, depth_hist *dh, sam_hdr_t *h, bam1_t *b,
                 }
             }
 
-            int len = (i & hmask) < ((i+oplen) & hmask)
-                ? oplen                  // doesn't wrap around
-                : dh->size - (i&hmask);  // does wrap around
+            // Length up to the end of the circular buffer
+            int len = MIN(oplen, dh->size - (i & hmask));
             incr_hist_qual(&hist[i & hmask], &qual[spos], min_qual,
                            len,  b->core.l_qseq-spos);
             if (oplen > len)
