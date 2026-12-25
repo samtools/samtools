@@ -216,7 +216,7 @@ incr_hist_qual(int *hist, uint8_t *qual, int min_qual, int oplen,
 // are merged, but track depth per file.  This also means "end_pos" is per
 // file too, but "last_output" is global as it corresponds to rows printed.
 static int add_depth(depth_opt *opt, depth_hist *dh, sam_hdr_t *h, bam1_t *b,
-                     int overlap_clip, int file) {
+                     hts_pos_t overlap_clip, int file) {
     hts_pos_t i;
     size_t hmask = dh->size-1;
     int n;
