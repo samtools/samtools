@@ -98,6 +98,12 @@ P d6_nodel.out $samtools depth    depth_del.sam
 # With -s (remove operlaps)
 P d7_nodup.out $samtools depth -s xx#depth4.sam
 P d7_nodup2.out $samtools depth -s xx#depth5.sam
+# Overlaps beyond 2^31
+P d7_long.out $samtools depth -s depth_long.sam
+# Overlaps where the first read has gaps
+P d7_gap.out  $samtools depth -s depth_gap.sam
+P d7_gapJ.out $samtools depth -s -J depth_gap.sam
+P d7_gapq.out $samtools depth -s -q 10 depth_gap.sam
 
 # Flag filtering with -G and -g
 P d8_noQC.out   $samtools depth           xx#depth4.sam

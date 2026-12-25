@@ -150,7 +150,9 @@ Include reads with deletions in depth computation.
 .TP
 .B -s
 For the overlapping section of a read pair, count only the bases of
-the first read.  Note this algorithm changed in 1.13 so the
+the first read.  Positions within the overlap that the first read has no
+base for, due to a reference skip or an uncounted deletion, are counted
+from the second read.  Note this algorithm changed in 1.13 so the
 results may differ slightly to older releases.
 
 .SH CAVEATS

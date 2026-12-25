@@ -203,6 +203,76 @@ incr_hist_qual(int *hist, uint8_t *qual, int min_qual, int oplen,
         hist[k]+=qual[k]>=min_qual;
 }
 
+// The reference positions covered by the first read of a pair, for overlap
+// removal.  This is everything before "end" bar the gaps, which are the
+// ref-skips and (unless being counted) deletions in its alignment.
+typedef struct {
+    hts_pos_t end;
+    int ngaps;
+    hts_pos_t (*gap)[2];
+} olap_t;
+
+static int olap_init(olap_t *olap, const bam1_t *b, hts_pos_t end,
+                     int skip_del) {
+    const uint32_t *cig = bam_get_cigar(b);
+    const int gap_ops = (1<<BAM_CREF_SKIP) | (skip_del ? 1<<BAM_CDEL : 0);
+    int i, n = 0, ncig = b->core.n_cigar;
+
+    olap->end = end;
+    olap->ngaps = 0;
+    olap->gap = NULL;
+
+    for (i = 0; i < ncig; i++)
+        n += (gap_ops >> bam_cigar_op(cig[i])) & 1;
+    if (!n)
+        return 0;
+
+    if (!(olap->gap = malloc(n * sizeof(*olap->gap))))
+        return -1;
+
+    hts_pos_t pos = b->core.pos;
+    for (i = 0; i < ncig; i++) {
+        int op = bam_cigar_op(cig[i]);
+        hts_pos_t next = pos;
+        if (bam_cigar_type(op) & 2)
+            next += bam_cigar_oplen(cig[i]);
+        if ((gap_ops >> op) & 1) {
+            olap->gap[olap->ngaps][0] = pos;
+            olap->gap[olap->ngaps++][1] = next;
+        }
+        pos = next;
+    }
+
+    return 0;
+}
+
+// Finds the next part of *beg to end not covered by the first read of the
+// pair, updating *beg and *stop to match.  The caller then moves *beg on to
+// *stop and repeats.  *g is the current gap; as we work along the reference
+// this only ever goes up, so it can be kept between calls for a given read.
+//
+// Returns 1 if found, 0 if there is nothing more to count.
+static inline int olap_next(const olap_t *olap, int *g, hts_pos_t *beg,
+                            hts_pos_t end, hts_pos_t *stop) {
+    if (*beg >= end)
+        return 0;
+
+    *stop = end;
+    if (!olap || *beg >= olap->end)
+        return 1;
+
+    while (*g < olap->ngaps && olap->gap[*g][1] <= *beg)
+        ++*g;
+    if (*g < olap->ngaps) {
+        *beg  = MAX(*beg, olap->gap[*g][0]);
+        *stop = MIN(end,  olap->gap[*g][1]);
+    } else {
+        *beg = olap->end;
+    }
+
+    return *beg < end;
+}
+
 // Adds the depth for a single read to a depth_hist struct.
 // For just one file, this is easy.  We just have a circular buffer
 // where we increment values for bits that overlap existing data
@@ -215,8 +285,11 @@ incr_hist_qual(int *hist, uint8_t *qual, int min_qual, int oplen,
 // With multiple files, we must feed data in sorted order as if all files
 // are merged, but track depth per file.  This also means "end_pos" is per
 // file too, but "last_output" is global as it corresponds to rows printed.
+//
+// If "olap" is set then this is the second read of an overlapping pair, and
+// we skip the positions which are covered by the first.
 static int add_depth(depth_opt *opt, depth_hist *dh, sam_hdr_t *h, bam1_t *b,
-                     int overlap_clip, int file) {
+                     const olap_t *olap, int file) {
     hts_pos_t i;
     size_t hmask = dh->size-1;
     int n;
@@ -369,7 +442,7 @@ static int add_depth(depth_opt *opt, depth_hist *dh, sam_hdr_t *h, bam1_t *b,
 
     // Accumulate depth, based on CIGAR
     uint32_t *cig = bam_get_cigar(b);
-    int ncig = b->core.n_cigar, j, k, spos = 0;
+    int ncig = b->core.n_cigar, j, k, spos = 0, gap = 0;
 
     // Zero new (previously unseen) coordinates so increment works later.
     hts_pos_t end = MAX(dh->end_pos[file], b->core.pos);
@@ -408,28 +481,19 @@ static int add_depth(depth_opt *opt, depth_hist *dh, sam_hdr_t *h, bam1_t *b,
                 // with the old code.  Arguably DEL shouldn't have a min
                 // qual and should always pass (as we've explicitly asked to
                 // include them).
-                int *hist = dh->hist[file];
-                k = 0;
-                if (overlap_clip) {
-                    if (i+oplen <= overlap_clip) {
-                        i += oplen;
-                        break;
-                    } else if (i < overlap_clip) {
-                        k = overlap_clip - i;
-                        i = overlap_clip;
-                    }
-                }
-
+                //
                 // Question: should we even check quality values for DEL?
                 // We've explicitly asked to include them, and the quality
                 // is wrong anyway (it's the neighbouring base).  We do this
                 // for now for compatibility with the old depth command.
-                if (spos < b->core.l_qseq)
-                    for (; k < oplen; k++, i++)
-                        hist[i & hmask]+=qual[spos]>=min_qual;
-                else
-                    for (; k < oplen; k++, i++)
-                        hist[i & hmask]++;
+                int *hist = dh->hist[file];
+                int pass = spos < b->core.l_qseq ? qual[spos]>=min_qual : 1;
+                hts_pos_t op_end = i + oplen, stop;
+                while (olap_next(olap, &gap, &i, op_end, &stop)) {
+                    for (; i < stop; i++)
+                        hist[i & hmask] += pass;
+                }
+                i = op_end;
             }
             break;
 
@@ -437,29 +501,20 @@ static int add_depth(depth_opt *opt, depth_hist *dh, sam_hdr_t *h, bam1_t *b,
         case BAM_CEQUAL:
         case BAM_CDIFF: {
             int *hist = dh->hist[file];
-            k = 0;
-            if (overlap_clip) {
-                if (i+oplen <= overlap_clip) {
-                    i += oplen;
-                    spos += oplen;
-                    break;
-                } else if (i < overlap_clip) {
-                    oplen -= overlap_clip - i;
-                    spos += overlap_clip - i;
-                    i = overlap_clip;
-                }
+            hts_pos_t op_start = i, op_end = i + oplen, stop;
+            while (olap_next(olap, &gap, &i, op_end, &stop)) {
+                int qpos = spos + (i - op_start);
+                int len = stop - i;
+                int len1 = MIN(len, dh->size - (i & hmask));
+                incr_hist_qual(&hist[i & hmask], &qual[qpos], min_qual,
+                               len1, b->core.l_qseq-qpos);
+                if (len > len1) // wraps around
+                    incr_hist_qual(hist, &qual[qpos+len1], min_qual,
+                                   len-len1, b->core.l_qseq-(qpos+len1));
+                i = stop;
             }
-
-            int len = (i & hmask) < ((i+oplen) & hmask)
-                ? oplen                  // doesn't wrap around
-                : dh->size - (i&hmask);  // does wrap around
-            incr_hist_qual(&hist[i & hmask], &qual[spos], min_qual,
-                           len,  b->core.l_qseq-spos);
-            if (oplen > len)
-                incr_hist_qual(hist, &qual[spos+len], min_qual,
-                               oplen-len, b->core.l_qseq-(spos+len));
             spos += oplen;
-            i += oplen;
+            i = op_end;
             break;
         }
 
@@ -487,11 +542,11 @@ static int add_depth(depth_opt *opt, depth_hist *dh, sam_hdr_t *h, bam1_t *b,
     return 0;
 }
 
-// Hash on name -> alignment end pos. This permits a naive overlap removal.
+// Hash on name -> alignment extents. This permits a naive overlap removal.
 // Note it cannot analyse the overlapping sequence and qualities, so the
 // interaction of basecalls/qualities and the -Q parameter cannot be
 // applied here (unlike the full mpileup algorithm).
-KHASH_MAP_INIT_STR(olap_hash, hts_pos_t)
+KHASH_MAP_INIT_STR(olap_hash, olap_t)
 typedef khash_t(olap_hash) olap_hash_t;
 
 static int fastdepth_core(depth_opt *opt, uint32_t nfiles, char **fn,
@@ -606,7 +661,7 @@ static int fastdepth_core(depth_opt *opt, uint32_t nfiles, char **fn,
         }
         i = best_file;
 
-        hts_pos_t clip = 0;
+        olap_t first = {0}, *olap = NULL;
         if (overlaps && (b[i]->core.flag & BAM_FPAIRED) &&
             !(b[i]->core.flag & BAM_FMUNMAP)) {
             khiter_t k = kh_get(olap_hash, overlaps[i], bam_get_qname(b[i]));
@@ -626,18 +681,25 @@ static int fastdepth_core(depth_opt *opt, uint32_t nfiles, char **fn,
                         free(name_copy);
                         return -1;
                     }
-                    kh_value(overlaps[i], k) = endpos;
+                    if (olap_init(&kh_value(overlaps[i], k), b[i], endpos,
+                                  opt->skip_del) < 0) {
+                        ret = -1;
+                        goto err;
+                    }
                 }
             } else {
                 // seen before
-                clip = kh_value(overlaps[i], k);
+                first = kh_value(overlaps[i], k);
+                olap = &first;
                 free((char *)kh_key(overlaps[i], k));
                 kh_del(olap_hash, overlaps[i], k);
             }
         }
 
         // Add the next merged BAM record to the depth plot
-        if ((ret = add_depth(opt, &dh, h[i], b[i], clip, i)) < 0) {
+        ret = add_depth(opt, &dh, h[i], b[i], olap, i);
+        free(first.gap);
+        if (ret < 0) {
             ret = -1;
             goto err;
         }
@@ -678,7 +740,7 @@ static int fastdepth_core(depth_opt *opt, uint32_t nfiles, char **fn,
     }
 
     // Tidy up end.
-    ret = add_depth(opt, &dh, h[0], NULL, 0, 0);
+    ret = add_depth(opt, &dh, h[0], NULL, NULL, 0);
     err = 0;
 
  err:
@@ -702,8 +764,10 @@ static int fastdepth_core(depth_opt *opt, uint32_t nfiles, char **fn,
             if (!overlaps[i])
                 continue;
             for (k = kh_begin(overlaps[i]); k < kh_end(overlaps[i]); k++)
-                if (kh_exist(overlaps[i], k))
+                if (kh_exist(overlaps[i], k)) {
                     free((char *)kh_key(overlaps[i], k));
+                    free(kh_value(overlaps[i], k).gap);
+                }
             kh_destroy(olap_hash, overlaps[i]);
         }
         free(overlaps);
