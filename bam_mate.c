@@ -267,8 +267,7 @@ static void clear_cigar(bam1_t *b) {
 static int bam_trim(bam1_t *b, hts_pos_t end) {
     hts_pos_t pos = b->core.pos;
     int n_cigar = b->core.n_cigar, i;
-    uint32_t new_cigar_a[1024];
-    uint32_t *new_cigar = new_cigar_a;
+    uint32_t new_cigar[2]; // soft and hard clip
     uint32_t *cigar = bam_get_cigar(b);
 
     // Find end of alignment or end of ref
@@ -287,40 +286,52 @@ static int bam_trim(bam1_t *b, hts_pos_t end) {
         // looks fine already
         return 0;
 
-    int old_i = i, j = 0;
-    // At worst we grow by 1 element (eg 100M -> 70M30S)
-    if (n_cigar-i >= 1024-1) {
-        new_cigar = malloc(4*(n_cigar-i+1));
-        if (!new_cigar)
-            return -1;
+    int old_i = i, j = 0, clip = 0;
+
+    if (b->core.pos >= end) {
+        // Starts beyond the end, so there is nothing to keep
+        old_i = 0;
+    } else if (pos-oplen < end) {
+        // Partial CIGAR op?  Split existing tag.
+        // NB only ops that consume query bases add to the soft clip.
+        cigar[old_i++] = bam_cigar_gen(end - (pos-oplen), op);
+        if (bam_cigar_type(op) & 1)
+            clip = pos-end;
+    } else if (bam_cigar_type(op) & 1) {
+        // CIGAR op started on the trim junction
+        clip = oplen;
     }
 
-    // We fill out to new_cigar from here on.
-    if (pos-oplen < end) {
-        // Partial CIGAR op?  Split existing tag.
-        cigar[old_i++] = bam_cigar_gen(end - (pos-oplen), op);
-        new_cigar[j++] = bam_cigar_gen(pos-end, BAM_CSOFT_CLIP);
-    } else if (pos > end) {
+    // Don't leave a deletion, ref-skip or pad as the last op before the clip.
+    while (old_i > 0 && !(bam_cigar_type(bam_cigar_op(cigar[old_i-1])) & 1) &&
+           bam_cigar_op(cigar[old_i-1]) != BAM_CHARD_CLIP)
+        old_i--;
+
+    // Is there anything left which is aligned?
+    int k;
+    for (k = 0; k < old_i; k++)
+        if (bam_cigar_type(bam_cigar_op(cigar[k])) == 3)
+            break;
+    if (k == old_i) {
         // entirely off the chromosome; this will trigger CIGAR *, MQUAL 0
         b->core.flag |= BAM_FUNMAP;
         b->core.flag &= ~BAM_FPROPER_PAIR;
-    } else {
-        // CIGAR op started on the trim junction
-        new_cigar[j++] = bam_cigar_gen(oplen, BAM_CSOFT_CLIP);
+        return 0;
     }
 
-    // Replace trailing elements.
+    // Sum the remaining query bases, and keep any trailing hard clip.
+    uint32_t hard_clip = 0;
     for (i++; i < n_cigar; i++) {
         op = bam_cigar_op(cigar[i]);
-        oplen = bam_cigar_oplen(cigar[i]);
-        if (op == BAM_CHARD_CLIP) {
-            new_cigar[j++] = cigar[i];
-        } else if (j > 0) {
-            new_cigar[j-1] =
-                bam_cigar_gen(bam_cigar_oplen(new_cigar[j-1]) + oplen,
-                              BAM_CSOFT_CLIP);
-        }
+        if (op == BAM_CHARD_CLIP)
+            hard_clip = cigar[i];
+        else if (bam_cigar_type(op) & 1)
+            clip += bam_cigar_oplen(cigar[i]);
     }
+    if (clip)
+        new_cigar[j++] = bam_cigar_gen(clip, BAM_CSOFT_CLIP);
+    if (hard_clip)
+        new_cigar[j++] = hard_clip;
 
     // We now have cigar[0..old_i-1] for existing CIGAR
     // and new_cigar[0..j-1] for new CIGAR trailing component.
@@ -336,16 +347,13 @@ static int bam_trim(bam1_t *b, hts_pos_t end) {
             // Smaller, and can move data down
             nshift = -4*(n_cigar - (old_i+j));
         } else {
-            // Bigger, so grow BAM and move data up
+            // Bigger by 1 (eg 100M -> 70M30S), so grow BAM and move data up
             nshift = 4*(old_i+j - n_cigar);
             // FIXME: make htslib's sam_realloc_bam_data public
             if (b->l_data + nshift > b->m_data) {
                 uint8_t *new_data = realloc(b->data, b->l_data + nshift);
-                if (!new_data) {
-                    if (new_cigar != new_cigar_a)
-                        free(new_cigar);
+                if (!new_data)
                     return -1;
-                }
                 b->m_data = b->l_data + nshift;
                 if (b->data != new_data) {
                     b->data = new_data;
@@ -360,9 +368,6 @@ static int bam_trim(bam1_t *b, hts_pos_t end) {
         memcpy(&cigar[old_i], new_cigar, j*4);
         b->core.n_cigar = old_i+j;
     }
-
-    if (new_cigar != new_cigar_a)
-        free(new_cigar);
 
     return 0;
 }

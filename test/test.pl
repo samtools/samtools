@@ -3696,6 +3696,8 @@ sub test_fixmate
     test_cmd($opts,out=>'fixmate/7_two_read_mapped.sam.expected', ignore_pg_header => 1, cmd=>"$$opts{bin}/samtools fixmate${threads} -z off -O sam $$opts{path}/fixmate/7_two_read_mapped.sam -");
     test_cmd($opts,out=>'fixmate/8_isize_overflow_64bit.sam.expected', ignore_pg_header => 1, cmd=>"$$opts{bin}/samtools fixmate${threads} -z off -O sam $$opts{path}/fixmate/8_isize_overflow_64bit.sam -");
     test_cmd($opts,out=>'fixmate/sanitize.sam.expected', ignore_pg_header => 1, cmd=>"$$opts{bin}/samtools fixmate${threads} -O sam $$opts{path}/fixmate/sanitize.sam -");
+    # Via BAM, to check the trimmed CIGAR still matches the sequence length
+    test_cmd($opts,out=>'fixmate/sanitize_trim.sam.expected', ignore_pg_header => 1, cmd=>"$$opts{bin}/samtools fixmate${threads} -u $$opts{path}/fixmate/sanitize_trim.sam - | $$opts{bin}/samtools view${threads} -h");
     test_cmd($opts,out=>'fixmate/9_supplementary_mc.sam.expected', ignore_pg_header => 1, cmd=>"$$opts{bin}/samtools fixmate${threads} -O sam $$opts{path}/fixmate/9_supplementary_mc.sam -");
 
     # fixmate -M base-modification tests
