@@ -51,7 +51,7 @@ KHASH_SET_INIT_STR(str)
 typedef khash_t(str) *strhash_t;
 
 /* Illumina quality binning lookup tables for --ill-bin.
- * See http://res.illumina.com/documents/products/whitepapers/whitepaper_datacompression.pdf
+ * See https://knowledge.illumina.com/instrumentation/general/instrumentation-general-reference_material-list/000008320
  * Adapted from io_lib/binning.c (BINNING_ILLUMINA) as used by scramble -B.
  * Values are raw Phred scores (no +33 offset).  The helper apply_ill_bin()
  * guards against the BAM "no qualities" sentinel (first byte 0xff) before
