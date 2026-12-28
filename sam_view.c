@@ -50,6 +50,74 @@ DEALINGS IN THE SOFTWARE.  */
 KHASH_SET_INIT_STR(str)
 typedef khash_t(str) *strhash_t;
 
+/* Illumina quality binning lookup tables for --ill-bin.
+ * See http://res.illumina.com/documents/products/whitepapers/whitepaper_datacompression.pdf
+ * Adapted from io_lib/binning.c (BINNING_ILLUMINA) as used by scramble -B.
+ * Values are raw Phred scores (no +33 offset).  The helper apply_ill_bin()
+ * guards against the BAM "no qualities" sentinel (first byte 0xff) before
+ * consulting the table. */
+
+/* 8-bin table (--ill-bin 8): HiSeq/scramble -B compatible */
+static const uint8_t illumina_bin[256] = {
+     0,                                     /* 0 reserved for N */
+     1,                                     /* Unused, but for completeness */
+     6,  6,  6,  6,  6,  6,  6,  6,         /* 2-9 */
+    15, 15, 15, 15, 15, 15, 15, 15, 15, 15, /* 10-19 */
+    22, 22, 22, 22, 22,                     /* 20-24 */
+    27, 27, 27, 27, 27,                     /* 25-29 */
+    33, 33, 33, 33, 33,                     /* 30-34 */
+    37, 37, 37, 37, 37,                     /* 35-39 */
+    40, 40, 40, 40, 40, 40, 40, 40, 40, 40, /* 40-49 */
+    40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+    40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+    40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+    40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+    40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+    40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+    40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+    40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+    40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+    40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+    40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+    40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+    40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+    40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+    40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+    40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+    40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+    40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+    40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+    40, 40, 40, 40, 40, 40                  /* indices 250-255 */
+};
+
+/* 4-bin table (--ill-bin 4): NovaSeq/DRAGEN scheme {2, 9, 24, 41} */
+static const uint8_t illumina_4bin[256] = {
+     2,  2,  2,                               /* 0-2: NoCall */
+     9,  9,  9,  9,  9,  9,  9,  9,  9,  9,  /* 3-12 */
+     9,  9,  9,  9,  9,                       /* 13-17 */
+    24, 24, 24, 24, 24, 24, 24, 24, 24, 24,   /* 18-27 */
+    24, 24,                                   /* 28-29 */
+    41, 41, 41, 41, 41, 41, 41, 41, 41, 41,   /* 30-39 */
+    41, 41, 41, 41, 41, 41, 41, 41, 41, 41,
+    41, 41, 41, 41, 41, 41, 41, 41, 41, 41,
+    41, 41, 41, 41, 41, 41, 41, 41, 41, 41,
+    41, 41, 41, 41, 41, 41, 41, 41, 41, 41,
+    41, 41, 41, 41, 41, 41, 41, 41, 41, 41,
+    41, 41, 41, 41, 41, 41, 41, 41, 41, 41,
+    41, 41, 41, 41, 41, 41, 41, 41, 41, 41,
+    41, 41, 41, 41, 41, 41, 41, 41, 41, 41,
+    41, 41, 41, 41, 41, 41, 41, 41, 41, 41,
+    41, 41, 41, 41, 41, 41, 41, 41, 41, 41,
+    41, 41, 41, 41, 41, 41, 41, 41, 41, 41,
+    41, 41, 41, 41, 41, 41, 41, 41, 41, 41,
+    41, 41, 41, 41, 41, 41, 41, 41, 41, 41,
+    41, 41, 41, 41, 41, 41, 41, 41, 41, 41,
+    41, 41, 41, 41, 41, 41, 41, 41, 41, 41,
+    41, 41, 41, 41, 41, 41, 41, 41, 41, 41,
+    41, 41, 41, 41, 41, 41, 41, 41, 41, 41,  /* indices 240-249 */
+    41, 41, 41, 41, 41, 41                   /* indices 250-255 */
+};
+
 // This structure contains the settings for a samview run
 typedef struct samview_settings {
     strhash_t rghash;
@@ -100,6 +168,7 @@ typedef struct samview_settings {
     int remove_ur;
     int filter_sq;
     int *tid_map; // if filtered, maps old to new SQ lines
+    int ill_bin;  // 0 = off, 4 = Illumina 4-bin (NovaSeq), 8 = Illumina 8-bin (HiSeq)
 } samview_settings_t;
 
 // Copied from htslib/sam.c.
@@ -433,6 +502,21 @@ static inline void change_flag(bam1_t *b, samview_settings_t *settings)
         b->core.flag &= ~settings->remove_flag;
 }
 
+// Apply Illumina quality binning in-place to a read's qualities.
+// mode=8 uses the 8-bin (HiSeq/scramble -B) table; mode=4 uses the 4-bin
+// (NovaSeq/DRAGEN) table.  If qualities are marked as missing (first byte
+// == 0xff) the array is left untouched to preserve the BAM convention.
+static inline void apply_ill_bin(bam1_t *b, int mode)
+{
+    const uint8_t *table = (mode == 4) ? illumina_4bin : illumina_bin;
+    int n = b->core.l_qseq;
+    if (n <= 0) return;
+    uint8_t *q = bam_get_qual(b);
+    if (q[0] == 0xff) return; // qualities absent: keep convention intact
+    for (int i = 0; i < n; i++)
+        q[i] = table[q[i]];
+}
+
 static int cmp_reglist_intervals(const void *aptr, const void *bptr)
 {
     hts_pair_pos_t *a = (hts_pair_pos_t*)aptr;
@@ -691,6 +775,7 @@ static int fetch_pairs_collect_mates(samview_settings_t *conf, hts_itr_multi_t *
         if ((p=process_aln(conf->header, rec, conf)) == 0) {
             if (adjust_tags(conf->header, rec, conf) != 0)
                 goto out;
+            if (conf->ill_bin) apply_ill_bin(rec, conf->ill_bin);
             if (check_sam_write1(conf->out, conf->header, rec, conf->fn_out,
                                  &write_error) < 0)
                 goto out;
@@ -747,6 +832,7 @@ static inline int process_one_record(samview_settings_t *conf, bam1_t *b,
             change_flag(b, conf);
             if (adjust_tags(hdr_out, b, conf) != 0)
                 return -1;
+            if (conf->ill_bin) apply_ill_bin(b, conf->ill_bin);
             if (check_sam_write1(conf->out, hdr_out,
                                  b, conf->fn_out, write_error) < 0) {
                 return -1;
@@ -766,6 +852,7 @@ static inline int process_one_record(samview_settings_t *conf, bam1_t *b,
             b->core.n_cigar = 0;
         }
 
+        if (conf->ill_bin) apply_ill_bin(b, conf->ill_bin);
         int ret = conf->un_out
             ? check_sam_write1(conf->un_out, hdr_out,
                                b, conf->fn_un_out, write_error)
@@ -775,6 +862,7 @@ static inline int process_one_record(samview_settings_t *conf, bam1_t *b,
             return -1;
     } else {
         if (conf->un_out) {
+            if (conf->ill_bin) apply_ill_bin(b, conf->ill_bin);
             if (check_sam_write1(conf->un_out, hdr_out,
                                  b, conf->fn_un_out, write_error) < 0) {
                 return -1;
@@ -1056,6 +1144,7 @@ int main_samview(int argc, char *argv[])
         {"sanitize", required_argument, NULL, 'z'},
         {"remove-ur", no_argument, NULL, LONGOPT('U')},
         {"filter-sq", no_argument, NULL, LONGOPT('Q')},
+        {"ill-bin", required_argument, NULL, LONGOPT('B')},
         {NULL, 0, NULL, 0}
     };
 
@@ -1408,6 +1497,16 @@ int main_samview(int argc, char *argv[])
         case LONGOPT('Q'):
             settings.filter_sq = 1;
             break;
+
+        case LONGOPT('B'):{
+            int _m = atoi(optarg);
+            if (_m != 4 && _m != 8) {
+                fprintf(stderr, "[samtools view] --ill-bin requires argument 4 or 8\n");
+                return usage(stderr, EXIT_FAILURE, 0);
+            }
+            settings.ill_bin = _m;
+            break;
+        }
 
         default:
             if (parse_sam_global_opt(c, optarg, lopts, &ga) != 0)
@@ -1851,6 +1950,8 @@ static int usage(FILE *fp, int exit_status, int is_long_help)
 "  -B, --remove-B             Collapse the backward CIGAR operation\n"
 "  -z, --sanitize FLAGS       Perform sanitity checking and fixing on records.\n"
 "                             FLAGS is comma separated (see manual). [off]\n"
+"      --ill-bin INT          Enable Illumina quality-binning (lossy). INT=8: 8-bin\n"
+"                             (HiSeq/scramble -B); INT=4: 4-bin (NovaSeq/DRAGEN)\n"
 "\n"
 "General options:\n"
 "  -?, --help   Print long help, including note about region specification\n"
